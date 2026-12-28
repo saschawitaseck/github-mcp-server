@@ -85,11 +85,70 @@ func (c *Client) newRequest(ctx context.Context, method string, urlStr string, b
 	return c.client.NewRequest(ctx, method, urlStr, body, opts...)
 }
 
+// rejectSingleSegment validates that owner or repo is a single non-empty path
+// segment without "/" separators or "."/".." segments (literally or after
+// percent-decoding). url.URL.JoinPath cleans "." and empty segments away and
+// treats "/" as a segment boundary, which would shift subsequent components
+// and rebind the raw URL to a different owner, repository, or ref.
+func rejectSingleSegment(value string) error {
+	if value == "" {
+		return errPathTraversal
+	}
+	if value == "." || value == ".." || strings.Contains(value, "/") {
+		return errPathTraversal
+	}
+	decoded, err := url.PathUnescape(value)
+	if err != nil || decoded == value {
+		return nil
+	}
+	return rejectSingleSegment(decoded)
+}
+
+// rejectRefTraversal rejects "." and ".." segments (literally or after
+// percent-decoding) in a git ref or commit SHA, where url.URL.JoinPath
+// cleaning a "." segment would shift the file path into the ref position.
+func rejectRefTraversal(ref string) error {
+	for segment := range strings.SplitSeq(ref, "/") {
+		if err := rejectDotSegment(segment); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func rejectDotSegment(segment string) error {
+	if segment == "" {
+		return nil
+	}
+	if segment == "." || segment == ".." {
+		return errPathTraversal
+	}
+	decoded, err := url.PathUnescape(segment)
+	if err != nil || decoded == segment {
+		return nil
+	}
+	for subsegment := range strings.SplitSeq(decoded, "/") {
+		if err := rejectDotSegment(subsegment); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c *Client) refURL(owner, repo, ref, path string) (string, error) {
 	if ref == "" {
 		ref = "HEAD"
 	}
-	if err := rejectPathTraversal(owner, repo, ref, path); err != nil {
+	if err := rejectSingleSegment(owner); err != nil {
+		return "", err
+	}
+	if err := rejectSingleSegment(repo); err != nil {
+		return "", err
+	}
+	if err := rejectRefTraversal(ref); err != nil {
+		return "", err
+	}
+	if err := rejectPathTraversal(path); err != nil {
 		return "", err
 	}
 	return c.url.JoinPath(owner, repo, ref, path).String(), nil
@@ -107,7 +166,16 @@ func (c *Client) URLFromOpts(opts *ContentOpts, owner, repo, path string) (strin
 
 // BlobURL returns the URL for a blob in the raw content API.
 func (c *Client) commitURL(owner, repo, sha, path string) (string, error) {
-	if err := rejectPathTraversal(owner, repo, sha, path); err != nil {
+	if err := rejectSingleSegment(owner); err != nil {
+		return "", err
+	}
+	if err := rejectSingleSegment(repo); err != nil {
+		return "", err
+	}
+	if err := rejectRefTraversal(sha); err != nil {
+		return "", err
+	}
+	if err := rejectPathTraversal(path); err != nil {
 		return "", err
 	}
 	return c.url.JoinPath(owner, repo, sha, path).String(), nil

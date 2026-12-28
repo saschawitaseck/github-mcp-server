@@ -290,6 +290,72 @@ func TestUrlFromOpts(t *testing.T) {
 			owner: "octocat", repo: "hello", path: "%2ehidden",
 			want: "https://raw.example.com/octocat/hello/HEAD/%2ehidden",
 		},
+		{
+			name:  "single-dot owner rebinding rejected",
+			opts:  &ContentOpts{Ref: "evilrepo"},
+			owner: ".", repo: "evilowner", path: "main/secret.txt",
+			wantErr: true,
+		},
+		{
+			name:  "percent-encoded single-dot owner rebinding rejected",
+			opts:  &ContentOpts{Ref: "evilrepo"},
+			owner: "%2e", repo: "evilowner", path: "main/secret.txt",
+			wantErr: true,
+		},
+		{
+			name:  "single-dot repo rebinding rejected",
+			opts:  &ContentOpts{Ref: "evilrepo"},
+			owner: "octocat", repo: ".", path: "main/secret.txt",
+			wantErr: true,
+		},
+		{
+			name:  "single-dot ref rebinding rejected",
+			opts:  &ContentOpts{Ref: "."},
+			owner: "octocat", repo: "hello", path: "evilbranch/secret.txt",
+			wantErr: true,
+		},
+		{
+			name:  "single-dot sha rebinding rejected",
+			opts:  &ContentOpts{SHA: "."},
+			owner: "octocat", repo: "hello", path: "evilbranch/secret.txt",
+			wantErr: true,
+		},
+		{
+			name:  "slash in owner rebinding rejected",
+			opts:  nil,
+			owner: "evilowner/evilrepo", repo: "main", path: "secret.txt",
+			wantErr: true,
+		},
+		{
+			name:  "encoded slash in owner rebinding rejected",
+			opts:  nil,
+			owner: "evilowner%2fevilrepo", repo: "main", path: "secret.txt",
+			wantErr: true,
+		},
+		{
+			name:  "slash in repo rebinding rejected",
+			opts:  nil,
+			owner: "octocat", repo: "evilrepo/main", path: "secret.txt",
+			wantErr: true,
+		},
+		{
+			name:  "empty owner rebinding rejected",
+			opts:  &ContentOpts{Ref: "evilrepo"},
+			owner: "", repo: "evilowner", path: "main/secret.txt",
+			wantErr: true,
+		},
+		{
+			name:  "empty repo rebinding rejected",
+			opts:  &ContentOpts{Ref: "evilrepo"},
+			owner: "octocat", repo: "", path: "main/secret.txt",
+			wantErr: true,
+		},
+		{
+			name:  "benign leading single-dot path allowed",
+			opts:  nil,
+			owner: "octocat", repo: "hello", path: "./README.md",
+			want: "https://raw.example.com/octocat/hello/HEAD/README.md",
+		},
 	}
 
 	for _, tt := range tests {
